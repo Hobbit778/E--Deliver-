@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>E-Deliver | Edtex Studio</title>
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine/dist/leaflet-routing-machine.css" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        :root {
+            --primary: #00b894; --secondary: #0984e3;
+            --bg: #121212; --card: #1e1e1e; --text: #e0e0e0; --border: #2d2d2d;
+        }
+        [data-theme="light"] {
+            --bg: #f8f9fa; --card: #ffffff; --text: #2d3436; --border: #edf2f7;
+        }
+
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; outline: none; }
+        body { background-color: var(--bg); color: var(--text); font-family: 'Inter', sans-serif; margin: 0; overflow: hidden; }
+
+        /* --- Loading Animation (No Scooter) --- */
+        #preloader {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: #121212; display: flex; flex-direction: column;
+            justify-content: center; align-items: center; z-index: 9999;
+        }
+        .loader-name { font-size: 32px; font-weight: 800; color: var(--primary); letter-spacing: 2px; margin-bottom: 20px; animation: pulse 1.5s infinite; }
+        .progress-container { width: 200px; height: 4px; background: #333; border-radius: 10px; overflow: hidden; }
+        .progress-bar { width: 0%; height: 100%; background: var(--primary); animation: loadProgress 2s forwards; }
+        @keyframes pulse { 0%, 100% { opacity: 0.6; } 50% { opacity: 1; } }
+        @keyframes loadProgress { 0% { width: 0%; } 100% { width: 100%; } }
+
+        /* --- Custom Alert Modal --- */
+        #customAlert {
+            position: fixed; top: 20px; left: 50%; transform: translateX(-50%) translateY(-120px);
+            background: var(--card); padding: 15px 25px; border-radius: 12px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5); border-left: 5px solid var(--primary);
+            z-index: 5000; transition: 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            display: flex; align-items: center; gap: 15px; width: 90%; max-width: 350px;
+        }
+        #customAlert.show { transform: translateX(-50%) translateY(0); }
+
+        /* --- Layout --- */
+        .header { padding: 15px 20px; background: var(--card); border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 15px; }
+        .header h1 { font-size: 20px; margin: 0; color: var(--primary); flex: 1; font-weight: 700; }
+        .tab-bar { display: flex; background: var(--card); border-bottom: 1px solid var(--border); }
+        .tab-btn { flex: 1; padding: 16px; border: none; background: none; color: #718096; font-weight: 600; cursor: pointer; border-bottom: 3px solid transparent; }
+        .tab-btn.active { color: var(--primary); border-bottom: 3px solid var(--primary); background: rgba(0,184,148,0.05); }
+        
+        /* Sidebar Left */
+        .sidebar { position: fixed; left: -310px; top: 0; width: 300px; height: 100%; background: var(--card); z-index: 2000; padding: 25px; transition: 0.4s; box-shadow: 10px 0 30px rgba(0,0,0,0.5); overflow-y: auto; }
+        .sidebar.active { left: 0; }
+        .overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); display: none; z-index: 1500; backdrop-filter: blur(3px); }
+
+        .content { height: calc(100vh - 110px); display: none; position: relative; }
+        .content.active { display: block; }
+        #map { height: 100%; width: 100%; background: #121212; }
+
+        /* Forms */
+        .form-container { padding: 25px; overflow-y: auto; height: 100%; }
+        input { width: 100%; padding: 16px; margin-bottom: 15px; border-radius: 12px; border: 1.5px solid var(--border); font-size: 16px; background: var(--card); color: var(--text); transition: 0.3s; }
+        input:focus { border-color: var(--primary); box-shadow: 0 0 10px rgba(0,184,148,0.1); }
+        .submit-btn { width: 100%; padding: 18px; border: none; border-radius: 12px; font-size: 16px; font-weight: 700; background: var(--primary); color: white; cursor: pointer; transition: 0.3s; }
+        .submit-btn:active { transform: scale(0.98); }
+        .floating-btn { position: absolute; bottom: 25px; right: 20px; z-index: 1000; width: 60px; height: 60px; border-radius: 18px; background: var(--secondary); color: white; border: none; font-size: 24px; cursor: pointer; box-shadow: 0 8px 20px rgba(0,0,0,0.4); }
+
+        /* Sidebar Menu Items */
+        .menu-item { padding: 18px 0; border-bottom: 1px solid var(--border); cursor: pointer; font-weight: 600; display: block; }
+        .accordion-body { max-height: 0; overflow: hidden; transition: 0.3s; font-size: 13px; color: #aaa; line-height: 1.6; }
+        .accordion-body.open { max-height: 500px; margin-top: 15px; padding-bottom: 10px; }
+
+        /* Hide Routing UI labels */
+        .leaflet-routing-container { display: none !important; }
+        .leaflet-control-attribution { display: none !important; }
+        
+        .dev-tag { margin-top: 40px; text-align: center; font-size: 11px; opacity: 0.6; line-height: 1.8; }
+    </style>
+</head>
+<body>
+
+<div id="customAlert">
+    <span style="font-size: 22px;">💡</span>
+    <span id="alertMsg"></span>
+</div>
+
+<div id="preloader">
+    <div class="loader-name">E-DELIVER</div>
+    <div class="progress-container"><div class="progress-bar"></div></div>
+</div>
+
+<div class="overlay" onclick="toggleMenu()"></div>
+
+<div class="sidebar" id="sidebar">
+    <div style="display:flex; justify-content: space-between; align-items:center; margin-bottom:25px;">
+        <h2 style="margin:0; color:var(--primary); font-size: 26px;">E-Deliver</h2>
+        <span style="font-size:35px; cursor:pointer;" onclick="toggleMenu()">×</span>
+    </div>
+
+    <div class="menu-item" onclick="toggleAccordion('guide')">
+        <span id="txtGuideTitle">How to Order?</span>
+        <div id="guide" class="accordion-body">
+            • <span id="txtStep1">Go to Map & click 🎯 to set location.</span><br>
+            • <span id="txtStep2">Fill Name, Phone & Order details.</span><br>
+            • <span id="txtStep3">Click Place Order to send via WhatsApp.</span>
+        </div>
+    </div>
+
+    <div class="menu-item" onclick="toggleAccordion('policy')">
+        <span id="txtPolicyTitle">Privacy Policy</span>
+        <div id="policy" class="accordion-body">
+            • <span id="txtPol1">We use location only for delivery fees.</span><br>
+            • <span id="txtPol2">Data is never stored on our servers.</span>
+        </div>
+    </div>
+
+    <div class="menu-item" onclick="toggleLang()">
+        <span id="txtLangLabel">Language</span>
+        <span id="langName" style="color:var(--primary); float:right;">සිංහල</span>
+    </div>
+
+    <div class="menu-item" onclick="toggleTheme()">
+        <span id="txtThemeLabel">Switch Mode (🌙/☀️)</span>
+    </div>
+
+    <div class="menu-item" onclick="window.open('https://wa.me/94750700533')">
+        <span id="txtSupport">Support</span>
+    </div>
+
+    <div class="dev-tag">
+        MADE IN SRI LANKA 🇱🇰<br>
+        DESIGNED BY <b>EDTEX STUDIO</b><br>
+        © 2026 E-Deliver
+    </div>
+</div>
+
+<div class="app-container">
+    <header class="header">
+        <div style="font-size: 28px; cursor:pointer;" onclick="toggleMenu()">☰</div>
+        <h1 id="appTitle">E-Deliver</h1>
+    </header>
+
+    <nav class="tab-bar">
+        <button class="tab-btn active" onclick="showTab('orderTab', this)" id="tabOrder">Order</button>
+        <button class="tab-btn" onclick="showTab('mapTab', this)" id="tabMap">Map</button>
+    </nav>
+
+    <main id="orderTab" class="content active">
+        <div class="form-container">
+            <input type="text" id="name" placeholder="Full Name">
+            <input type="tel" id="userPhone" placeholder="WhatsApp Number">
+            <input type="text" id="food" placeholder="Your Order">
+            <div id="statusTxt" style="text-align:center; margin:20px 0; font-weight:700; color:var(--secondary); font-size:14px;"></div>
+            <button class="submit-btn" onclick="sendOrder()" id="orderBtn">PLACE ORDER NOW</button>
+        </div>
+    </main>
+
+    <main id="mapTab" class="content">
+        <button class="floating-btn" onclick="findMyLocation()">🎯</button>
+        <div id="map"></div>
+    </main>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet-routing-machine/dist/leaflet-routing-machine.js"></script>
+
+<script>
+    // 1. Loader Logic
+    window.addEventListener('load', () => {
+        setTimeout(() => { document.getElementById('preloader').style.display = 'none'; }, 2100);
+    });
+
+    // 2. Custom Alert System
+    function showAlert(msg) {
+        const box = document.getElementById('customAlert');
+        document.getElementById('alertMsg').innerText = msg;
+        box.classList.add('show');
+        setTimeout(() => box.classList.remove('show'), 3000);
+    }
+
+    // 3. Map Initialization (Clean labels where possible)
+    const storeLat = 6.9319; const storeLon = 79.8478; 
+    let uLat, uLon, dist = 0, fee = 0, currentLang = 'en', routingControl;
+
+    var map = L.map('map', { zoomControl: false, attributionControl: false }).setView([storeLat, storeLon], 13);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19
+    }).addTo(map);
+
+    // Marker for Store
+    L.marker([storeLat, storeLon]).addTo(map).bindPopup("E-Deliver Store");
+
+    // 4. Navigation & Tabs
+    function toggleMenu() {
+        document.getElementById("sidebar").classList.toggle("active");
+        const ov = document.querySelector(".overlay");
+        ov.style.display = ov.style.display === "block" ? "none" : "block";
+    }
+
+    function toggleAccordion(id) { document.getElementById(id).classList.toggle("open"); }
+
+    function showTab(tabId, btn) {
+        document.querySelectorAll('.content').forEach(c => c.classList.remove('active'));
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.getElementById(tabId).classList.add('active');
+        btn.classList.add('active');
+        if(tabId === 'mapTab') setTimeout(() => map.invalidateSize(), 300);
+    }
+
+    // 5. Full Language System (Re-checked)
+    function toggleLang() {
+        currentLang = currentLang === 'en' ? 'si' : 'en';
+        const isEn = currentLang === 'en';
+        
+        const langData = {
+            guideTitle: isEn ? "How to Order?" : "ඇණවුම් කරන්නේ කෙසේද?",
+            step1: isEn ? "Go to Map & click 🎯 to set location." : "Map එකට ගොස් 🎯 ඔබා ලොකේෂන් ලබාගන්න.",
+            step2: isEn ? "Fill Name, Phone & Order details." : "නම, දුරකථනය සහ ඇණවුම පුරවන්න.",
+            step3: isEn ? "Click Place Order to send via WhatsApp." : "WhatsApp මගින් ඇණවුම එවන්න.",
+            policyTitle: isEn ? "Privacy Policy" : "පෞද්ගලිකත්ව ප්‍රතිපත්තිය",
+            pol1: isEn ? "We use location only for delivery fees." : "ස්ථානය භාවිතා කරන්නේ ගාස්තු සඳහා පමණි.",
+            pol2: isEn ? "Data is never stored on our servers." : "දත්ත අපගේ සේවාදායකයේ තැන්පත් නොවේ.",
+            langLabel: isEn ? "Language" : "භාෂාව",
+            langName: isEn ? "සිංහල" : "English",
+            theme: isEn ? "Switch Mode (🌙/☀️)" : "මෝඩ් එක මාරු කරන්න (🌙/☀️)",
+            support: isEn ? "Support" : "සහාය",
+            tabO: isEn ? "Order" : "ඇණවුම",
+            tabM: isEn ? "Map" : "සිතියම",
+            namePh: isEn ? "Full Name" : "සම්පූර්ණ නම",
+            phonePh: isEn ? "WhatsApp Number" : "WhatsApp අංකය",
+            foodPh: isEn ? "Your Order" : "ඔබගේ ඇණවුම",
+            orderBtn: isEn ? "PLACE ORDER NOW" : "ඇණවුම යොමු කරන්න",
+            alertLang: isEn ? "Language: English" : "භාෂාව: සිංහල"
+        };
+
+        document.getElementById("txtGuideTitle").innerText = langData.guideTitle;
+        document.getElementById("txtStep1").innerText = langData.step1;
+        document.getElementById("txtStep2").innerText = langData.step2;
+        document.getElementById("txtStep3").innerText = langData.step3;
+        document.getElementById("txtPolicyTitle").innerText = langData.policyTitle;
+        document.getElementById("txtPol1").innerText = langData.pol1;
+        document.getElementById("txtPol2").innerText = langData.pol2;
+        document.getElementById("txtLangLabel").innerText = langData.langLabel;
+        document.getElementById("langName").innerText = langData.langName;
+        document.getElementById("txtThemeLabel").innerText = langData.theme;
+        document.getElementById("txtSupport").innerText = langData.support;
+        document.getElementById("tabOrder").innerText = langData.tabO;
+        document.getElementById("tabMap").innerText = langData.tabM;
+        document.getElementById("name").placeholder = langData.namePh;
+        document.getElementById("userPhone").placeholder = langData.phonePh;
+        document.getElementById("food").placeholder = langData.foodPh;
+        document.getElementById("orderBtn").innerText = langData.orderBtn;
+
+        showAlert(langData.alertLang);
+    }
+
+    function toggleTheme() {
+        const root = document.documentElement;
+        const theme = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        root.setAttribute("data-theme", theme);
+        showAlert(theme === 'dark' ? "Dark Mode" : "Light Mode");
+    }
+
+    // 6. Routing & Location
+    function findMyLocation() {
+        navigator.geolocation.getCurrentPosition((pos) => {
+            uLat = pos.coords.latitude; uLon = pos.coords.longitude;
+            
+            if (routingControl) map.removeControl(routingControl);
+            
+            routingControl = L.Routing.control({
+                waypoints: [L.latLng(storeLat, storeLon), L.latLng(uLat, uLon)],
+                lineOptions: { styles: [{ color: '#0984e3', weight: 6, opacity: 0.8 }] },
+                createMarker: function() { return null; }
+            }).addTo(map);
+
+            routingControl.on('routesfound', function(e) {
+                dist = e.routes[0].summary.totalDistance / 1000;
+                fee = (dist * 80).toFixed(0);
+                const statusStr = currentLang === 'en' ? 
+                    `DISTANCE: ${dist.toFixed(2)} KM | FEE: LKR ${fee}` : 
+                    `දුර: ${dist.toFixed(2)} KM | ගාස්තුව: LKR ${fee}`;
+                document.getElementById("statusTxt").innerText = statusStr;
+            });
+
+            map.flyTo([uLat, uLon], 15);
+            showAlert(currentLang === 'en' ? "Location set!" : "ස්ථානය තහවුරුයි!");
+        }, () => showAlert(currentLang === 'en' ? "Enable GPS!" : "GPS ක්‍රියාත්මක කරන්න!"));
+    }
+
+    // 7. Order Sending
+    function sendOrder() {
+        const n = document.getElementById("name").value;
+        const p = document.getElementById("userPhone").value;
+        const f = document.getElementById("food").value;
+        
+        if(!uLat) return showAlert(currentLang === 'en' ? "Select Map location!" : "සිතියමෙන් ස්ථානය තෝරන්න!");
+        if(!n || !p || !f) return showAlert(currentLang === 'en' ? "Fill all fields!" : "සියලු විස්තර පුරවන්න!");
+
+        const msg = `*--- 🛵 E-Deliver Order ---*%0A*Customer:* ${n}%0A*Phone:* ${p}%0A*Order:* ${f}%0A*Distance:* ${dist.toFixed(2)}km%0A*Fee:* LKR ${fee}%0A*Location:* http://www.google.com/maps/place/${uLat},${uLon}`;
+        window.open(`https://wa.me/94750700533?text=${msg}`);
+    }
+</script>
+</body>
+</html>
